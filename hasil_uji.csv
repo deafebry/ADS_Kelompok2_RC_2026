@@ -1,0 +1,12 @@
+"Statistik","Nilai"
+"n",125
+"Rata-rata selisih (UAS - UTS)",20.5
+"SD selisih",26.06
+"t hitung",8.795
+"df",124
+"p-value (satu sisi)",5.041e-15
+"Batas bawah CI 95%",15.89
+"Batas atas CI 95%",25.12
+"Cohen's dz",0.7867
+"p-value Shapiro-Wilk (selisih)",0.06321
+"p-value Wilcoxon (satu sisi)",1.132e-12
