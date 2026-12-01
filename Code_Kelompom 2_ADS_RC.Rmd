@@ -1,0 +1,198 @@
+---
+title: "TUBES"
+author: "KELOMPOK 2"
+date: "2026-11-29"
+output: html_document
+---
+
+```{r}
+paket <- c("readxl", "dplyr", "tidyr", "ggplot2")
+baru  <- paket[!paket %in% rownames(installed.packages())]
+if (length(baru) > 0) install.packages(baru)
+invisible(lapply(paket, library, character.only = TRUE))
+
+dir.create("output", showWarnings = FALSE)
+
+```
+
+```{r}
+file_data <- "D:/Data diri/Dataset Tugas Besar ADS.xlsx"
+library(readxl)
+
+raw <- read_excel(file_data, sheet = "Nilai ADS Lengkap")
+
+data <- raw %>%
+  transmute(
+    NIM = NIM,
+    UTS = as.numeric(`Tes Tulis (UTS)`),
+    UAS = as.numeric(`Tes Tulis (UAS)`)
+  ) %>%
+  filter(!is.na(UTS), !is.na(UAS)) %>%
+  mutate(Selisih = UAS - UTS)   # d = UAS - UTS (per mahasiswa)
+
+cat("Jumlah mahasiswa (n)        :", nrow(data), "\n")
+cat("Mahasiswa dengan UAS = 0    :", sum(data$UAS == 0), "\n")
+cat("Mahasiswa dengan UTS = 0    :", sum(data$UTS == 0), "\n\n")
+
+```
+
+```{r}
+data_long <- data %>%
+  pivot_longer(cols = c(UTS, UAS), names_to = "Ujian", values_to = "Nilai") %>%
+  mutate(Ujian = factor(Ujian, levels = c("UTS", "UAS")))
+
+deskriptif <- data_long %>%
+  group_by(Ujian) %>%
+  summarise(
+    n      = n(),
+    Rata2  = round(mean(Nilai), 2),
+    SD     = round(sd(Nilai), 2),
+    Median = median(Nilai),
+    Min    = min(Nilai),
+    Maks   = max(Nilai),
+    .groups = "drop"
+  )
+
+cat("=== Statistik deskriptif ===\n")
+print(as.data.frame(deskriptif), row.names = FALSE)
+write.csv(deskriptif, "output/statistik_deskriptif.csv", row.names = FALSE)
+
+d <- data$Selisih
+cat("\nSelisih (UAS - UTS): rata-rata =", round(mean(d), 2),
+    "| SD =", round(sd(d), 2),
+    "| UAS > UTS pada", sum(d > 0), "dari", length(d), "mahasiswa\n\n")
+```
+
+```{r}
+uji_normal <- shapiro.test(d)
+cat("=== Uji normalitas selisih (Shapiro-Wilk) ===\n")
+print(uji_normal)
+
+# ---------------------------------------------------------------------
+# 4. UJI HIPOTESIS: UJI-T BERPASANGAN
+#    H0 : mu_d = 0   (rata-rata UAS = rata-rata UTS)
+#    H1 : mu_d > 0   (rata-rata UAS lebih tinggi daripada UTS)
+#    alpha = 0,05
+# ---------------------------------------------------------------------
+uji_1sisi <- t.test(data$UAS, data$UTS, paired = TRUE, alternative = "greater")
+uji_2sisi <- t.test(data$UAS, data$UTS, paired = TRUE, alternative = "two.sided")
+# uji_2sisi dipakai untuk selang kepercayaan 95% dua sisi
+
+cat("\n=== Uji-t berpasangan (satu sisi) ===\n")
+print(uji_1sisi)
+cat("\nSelang kepercayaan 95% (dua sisi) untuk rata-rata selisih:\n")
+print(uji_2sisi$conf.int)
+
+# Ukuran efek: Cohen's dz untuk data berpasangan
+# (~0,2 kecil | ~0,5 sedang | ~0,8 besar)
+dz <- mean(d) / sd(d)
+cat("\nCohen's dz =", round(dz, 3), "\n")
+
+# Uji cadangan nonparametrik: Wilcoxon signed-rank
+uji_wilcox <- wilcox.test(data$UAS, data$UTS, paired = TRUE,
+                          alternative = "greater", exact = FALSE)
+cat("\n=== Uji cadangan: Wilcoxon signed-rank ===\n")
+print(uji_wilcox)
+
+cat("\nKeputusan (alpha = 0,05):",
+    ifelse(uji_1sisi$p.value < 0.05,
+           "Tolak H0 -> rata-rata nilai UAS lebih tinggi daripada UTS",
+           "Gagal tolak H0 -> belum cukup bukti UAS lebih tinggi dari UTS"),
+    "\n")
+```
+
+```{r}
+hasil <- data.frame(
+  Statistik = c("n",
+                "Rata-rata selisih (UAS - UTS)",
+                "SD selisih",
+                "t hitung",
+                "df",
+                "p-value (satu sisi)",
+                "Batas bawah CI 95%",
+                "Batas atas CI 95%",
+                "Cohen's dz",
+                "p-value Shapiro-Wilk (selisih)",
+                "p-value Wilcoxon (satu sisi)"),
+  Nilai = c(nrow(data),
+            mean(d),
+            sd(d),
+            unname(uji_1sisi$statistic),
+            unname(uji_1sisi$parameter),
+            uji_1sisi$p.value,
+            uji_2sisi$conf.int[1],
+            uji_2sisi$conf.int[2],
+            dz,
+            uji_normal$p.value,
+            uji_wilcox$p.value)
+)
+hasil$Nilai <- signif(hasil$Nilai, 4)
+
+cat("\n=== Tabel hasil ===\n")
+print(hasil, row.names = FALSE)
+write.csv(hasil, "output/hasil_uji.csv", row.names = FALSE)
+```
+
+```{r}
+data_no0 <- filter(data, UAS > 0)
+uji_no0  <- t.test(data_no0$UAS, data_no0$UTS, paired = TRUE,
+                   alternative = "greater")
+
+cat("\n=== Sensitivitas: tanpa UAS = 0 ===\n")
+cat("n =", nrow(data_no0),
+    "| rata-rata UTS =", round(mean(data_no0$UTS), 2),
+    "| rata-rata UAS =", round(mean(data_no0$UAS), 2),
+    "| t =", round(unname(uji_no0$statistic), 2),
+    "| p-value =", signif(uji_no0$p.value, 3), "\n")
+```
+
+```{r}
+warna <- c("UTS" = "#E69F00", "UAS" = "#0072B2")
+
+# 7a. Boxplot UTS vs UAS  -> VISUAL UTAMA
+p1 <- ggplot(data_long, aes(x = Ujian, y = Nilai, fill = Ujian)) +
+  geom_boxplot(width = 0.45, alpha = 0.75, outlier.shape = NA) +
+  geom_jitter(width = 0.08, alpha = 0.35, size = 1.8) +
+  stat_summary(fun = mean, geom = "point", shape = 23, size = 5,
+               fill = "white", colour = "black") +
+  scale_fill_manual(values = warna) +
+  labs(title = "Perbandingan Nilai UTS dan UAS",
+     
+       x = NULL, y = "Nilai") +
+  theme_minimal(base_size = 20) +
+  theme(legend.position = "none",
+        plot.title = element_text(face = "bold"))
+
+# 7b. Histogram selisih (UAS - UTS) dengan garis 0 dan rata-rata
+p2 <- ggplot(data, aes(x = Selisih)) +
+  geom_histogram(aes(y = after_stat(density)), binwidth = 10,
+                 fill = "#0072B2", colour = "white", alpha = 0.85) +
+  geom_density(colour = "#D55E00", linewidth = 1.2) +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 1) +
+  geom_vline(xintercept = mean(d), colour = "#D55E00", linewidth = 1.2) +
+  annotate("text", x = mean(d), y = Inf,
+           label = paste0("Rata-rata = ", round(mean(d), 1)),
+           colour = "#D55E00", hjust = -0.1, vjust = 1.5, size = 7) +
+  labs(title = "Distribusi Selisih Nilai (UAS - UTS)",
+       x = "Selisih nilai (UAS - UTS)", y = "Kepadatan") +
+  theme_minimal(base_size = 20) +
+  theme(plot.title = element_text(face = "bold"))
+
+# 7c. QQ-plot selisih (opsional: bukti uji asumsi normalitas)
+p3 <- ggplot(data, aes(sample = Selisih)) +
+  stat_qq(colour = "#0072B2", alpha = 0.7, size = 2) +
+  stat_qq_line(colour = "#D55E00", linewidth = 1) +
+  labs(title = "QQ-Plot Selisih Nilai",
+       x = "Kuantil teoretis", y = "Kuantil sampel") +
+  theme_minimal(base_size = 20) +
+  theme(plot.title = element_text(face = "bold"))
+
+print(p1); print(p2); print(p3)
+
+# Simpan resolusi tinggi (300 dpi) untuk dipasang di poster A3
+ggsave("output/1_boxplot_uts_uas.png",  p1, width = 8, height = 6, dpi = 300)
+ggsave("output/2_histogram_selisih.png", p2, width = 8, height = 6, dpi = 300)
+ggsave("output/3_qqplot_selisih.png",    p3, width = 6, height = 6, dpi = 300)
+
+cat("\nSelesai. Semua hasil tersimpan di folder 'output/'.\n")
+```
